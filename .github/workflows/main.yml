@@ -41,11 +41,11 @@ jobs:
 
           echo "THEOS=$THEOS_PATH" >> "$GITHUB_ENV"
 
-          test -f "$THEOS_PATH/makefiles/dylib.mk"
+          test -f "$THEOS_PATH/makefiles/tweak.mk"
 
           echo "Theos installed successfully:"
           echo "$THEOS_PATH"
-          ls -lh "$THEOS_PATH/makefiles/dylib.mk"
+          ls -lh "$THEOS_PATH/makefiles/tweak.mk"
 
       - name: Check project files
         shell: bash
