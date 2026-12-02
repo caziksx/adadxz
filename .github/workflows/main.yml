@@ -1,0 +1,54 @@
+name: Build StandRiseESP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Theos
+        uses: waruhachi/theos-action@v2.6.6
+        with:
+          theos-src: theos/theos
+          theos-branch: master
+          sdks-src: theos/sdks
+          sdks-branch: master
+
+      - name: Check files
+        run: |
+          ls -la
+          test -f Makefile
+          test -f Overlay.h
+          test -f Tweak.mm
+
+      - name: Build rootless DEB
+        run: |
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+
+      - name: Collect DEB and dylib
+        run: |
+          mkdir -p artifact
+
+          find packages -type f -name "*.deb" -exec cp {} artifact/ \;
+
+          find . -type f -name "StandRiseESP.dylib" \
+            -not -path "./artifact/*" \
+            -exec cp {} artifact/ \;
+
+          cp StandRiseESP.plist artifact/
+
+          echo "Collected files:"
+          ls -la artifact
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: StandRiseESP-rootless
+          path: artifact/
+          if-no-files-found: error
