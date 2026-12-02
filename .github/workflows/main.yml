@@ -8,34 +8,67 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Install Theos
-        uses: waruhachi/theos-action@v2.6.6
-        with:
-          theos-src: theos/theos
-          theos-branch: master
-          sdks-src: theos/sdks
-          sdks-branch: master
-
-      - name: Check files
+      - name: Install build dependencies
         run: |
+          brew install make ldid xz
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Install Theos
+        run: |
+          set -euxo pipefail
+
+          export THEOS="$GITHUB_WORKSPACE/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+
+          rm -rf "$THEOS"
+
+          git clone --depth 1 \
+            https://github.com/theos/theos.git \
+            "$THEOS"
+
+          git clone --depth 1 \
+            https://github.com/theos/sdks.git \
+            "$THEOS/sdks"
+
+          test -f "$THEOS/makefiles/dylib.mk"
+          echo "Theos installed successfully"
+          ls -la "$THEOS/makefiles"
+
+      - name: Check project files
+        run: |
+          set -euxo pipefail
           ls -la
           test -f Makefile
           test -f Overlay.h
+          test -f Overlay.mm
           test -f Tweak.mm
+          test -f StandRiseESP.plist
 
-      - name: Build rootless DEB
+      - name: Build rootless package
         run: |
+          set -euxo pipefail
           make clean
           make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
-      - name: Collect DEB and dylib
+      - name: Find build files
         run: |
+          echo "DEB files:"
+          find . -type f -name "*.deb" -print
+
+          echo "DYLIB files:"
+          find . -type f -name "*.dylib" -print
+
+      - name: Prepare artifacts
+        run: |
+          set -euxo pipefail
+
           mkdir -p artifact
 
-          find packages -type f -name "*.deb" -exec cp {} artifact/ \;
+          find packages -type f -name "*.deb" \
+            -exec cp {} artifact/ \;
 
           find . -type f -name "StandRiseESP.dylib" \
             -not -path "./artifact/*" \
@@ -43,10 +76,10 @@ jobs:
 
           cp StandRiseESP.plist artifact/
 
-          echo "Collected files:"
-          ls -la artifact
+          echo "Final artifacts:"
+          ls -lh artifact
 
-      - name: Upload build artifacts
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: StandRiseESP-rootless
