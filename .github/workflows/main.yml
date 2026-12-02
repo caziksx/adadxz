@@ -41,21 +41,24 @@ jobs:
 
           echo "THEOS=$THEOS_PATH" >> "$GITHUB_ENV"
 
-          test -f "$THEOS_PATH/makefiles/tweak.mk"
+          # Важно: dm.pl находится в папке Theos/bin
+          echo "$THEOS_PATH/bin" >> "$GITHUB_PATH"
 
-          echo "Theos installed successfully:"
-          echo "$THEOS_PATH"
-          ls -lh "$THEOS_PATH/makefiles/tweak.mk"
+          test -f "$THEOS_PATH/makefiles/tweak.mk"
+          test -f "$THEOS_PATH/bin/dm.pl"
+
+          chmod +x "$THEOS_PATH/bin/dm.pl"
+
+          echo "Theos installed successfully"
+          echo "dm.pl location:"
+          ls -lh "$THEOS_PATH/bin/dm.pl"
 
       - name: Check project files
         shell: bash
         run: |
           set -euxo pipefail
 
-          echo "Current directory:"
           pwd
-
-          echo "Project files:"
           ls -la
 
           test -f Makefile
@@ -65,6 +68,15 @@ jobs:
           test -f Offsets.h
           test -f StandRiseESP.plist
           test -f control
+
+      - name: Check Theos tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          echo "THEOS=$THEOS"
+          command -v dm.pl
+          dm.pl --help || true
 
       - name: Build rootless DEB
         shell: bash
