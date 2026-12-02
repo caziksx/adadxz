@@ -7,6 +7,9 @@ jobs:
   build:
     runs-on: macos-latest
 
+    env:
+      THEOS: ${{ github.workspace }}/theos
+
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -16,46 +19,36 @@ jobs:
         run: |
           set -euxo pipefail
 
+          brew update
           brew install make ldid xz
 
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
 
       - name: Install Theos with submodules
         shell: bash
         run: |
           set -euxo pipefail
 
-          THEOS_PATH="$GITHUB_WORKSPACE/theos"
-
-          rm -rf "$THEOS_PATH"
+          rm -rf "$THEOS"
 
           git clone \
             --depth 1 \
             --recurse-submodules \
             https://github.com/theos/theos.git \
-            "$THEOS_PATH"
+            "$THEOS"
 
-          echo "THEOS=$THEOS_PATH" >> "$GITHUB_ENV"
-          echo "$THEOS_PATH/bin" >> "$GITHUB_PATH"
+          git -C "$THEOS" submodule update --init --recursive
 
-          # На случай, если submodules не подтянулись автоматически
-          git -C "$THEOS_PATH" submodule update --init --recursive
+          test -f "$THEOS/makefiles/common.mk"
+          test -f "$THEOS/makefiles/tweak.mk"
+          test -f "$THEOS/vendor/dm.pl/dm.pl"
 
-          echo "Checking Theos files:"
-          test -f "$THEOS_PATH/makefiles/tweak.mk"
-          test -f "$THEOS_PATH/bin/dm.pl"
-          test -f "$THEOS_PATH/vendor/dm.pl/dm.pl"
+          chmod +x "$THEOS/vendor/dm.pl/dm.pl"
 
-          chmod +x "$THEOS_PATH/vendor/dm.pl/dm.pl"
+          echo "Theos installed successfully"
 
-          echo "Theos:"
-          ls -lh "$THEOS_PATH/makefiles/tweak.mk"
-
-          echo "dm.pl:"
-          ls -lh "$THEOS_PATH/bin/dm.pl"
-          ls -lh "$THEOS_PATH/vendor/dm.pl/dm.pl"
-
-      - name: Install Theos SDKs
+      - name: Install iOS SDKs
         shell: bash
         run: |
           set -euxo pipefail
@@ -77,33 +70,15 @@ jobs:
         run: |
           set -euxo pipefail
 
-          echo "Project directory:"
-          pwd
-
-          echo "Project files:"
-          ls -la
-
           test -f Makefile
-          test -f Overlay.h
-          test -f Overlay.mm
           test -f Tweak.mm
+          test -f Overlay.mm
+          test -f Overlay.h
           test -f Offsets.h
           test -f StandRiseESP.plist
           test -f control
 
-      - name: Check build tools
-        shell: bash
-        run: |
-          set -euxo pipefail
-
-          echo "THEOS=$THEOS"
-          echo "PATH=$PATH"
-
-          command -v make
-          command -v perl
-          command -v dm.pl
-
-          dm.pl --help || true
+          echo "Project files verified"
 
       - name: Build rootless DEB
         shell: bash
@@ -116,40 +91,73 @@ jobs:
             FINALPACKAGE=1 \
             THEOS_PACKAGE_SCHEME=rootless
 
-      - name: Show build results
+      - name: Show build files
         shell: bash
         run: |
-          echo "All DEB files:"
+          echo "DEB files:"
           find . -type f -name "*.deb" -print || true
 
-          echo "All DYLIB files:"
+          echo "DYLIB files:"
           find . -type f -name "*.dylib" -print || true
 
-      - name: Prepare artifacts
+      - name: Extract separate DYLIB and plist
         shell: bash
         run: |
           set -euxo pipefail
 
-          rm -rf artifact
-          mkdir -p artifact
+          rm -rf artifact deb_extract
+          mkdir -p artifact deb_extract
 
-          find packages \
-            -type f \
-            -name "*.deb" \
-            -exec cp {} artifact/ \;
+          DEB_FILE="$(find packages -type f -name '*.deb' | head -n 1)"
 
-          find . \
-            -type f \
-            -name "StandRiseESP.dylib" \
-            -not -path "./artifact/*" \
-            -exec cp {} artifact/ \;
+          if [ -z "$DEB_FILE" ]; then
+            echo "DEB file was not found"
+            exit 1
+          fi
 
-          cp StandRiseESP.plist artifact/
+          echo "Found package:"
+          echo "$DEB_FILE"
 
-          echo "Final files:"
-          ls -lh artifact
+          cp "$DEB_FILE" artifact/
 
-      - name: Upload DEB and DYLIB
+          cd deb_extract
+
+          ar -x "$GITHUB_WORKSPACE/$DEB_FILE"
+
+          DATA_ARCHIVE="$(find . -maxdepth 1 -type f -name 'data.tar.*' | head -n 1)"
+
+          if [ -z "$DATA_ARCHIVE" ]; then
+            echo "data.tar archive was not found inside DEB"
+            exit 1
+          fi
+
+          mkdir -p data
+          tar -xf "$DATA_ARCHIVE" -C data
+
+          echo "Extracted package files:"
+          find data -type f -print
+
+          DYLIB_FILE="$(find data -type f -name 'StandRiseESP.dylib' | head -n 1)"
+          PLIST_FILE="$(find data -type f -name 'StandRiseESP.plist' | head -n 1)"
+
+          if [ -z "$DYLIB_FILE" ]; then
+            echo "StandRiseESP.dylib was not found inside DEB"
+            exit 1
+          fi
+
+          cp "$DYLIB_FILE" "$GITHUB_WORKSPACE/artifact/StandRiseESP.dylib"
+
+          if [ -n "$PLIST_FILE" ]; then
+            cp "$PLIST_FILE" "$GITHUB_WORKSPACE/artifact/StandRiseESP.plist"
+          else
+            cp "$GITHUB_WORKSPACE/StandRiseESP.plist" \
+              "$GITHUB_WORKSPACE/artifact/StandRiseESP.plist"
+          fi
+
+          echo "Final artifact files:"
+          ls -lh "$GITHUB_WORKSPACE/artifact"
+
+      - name: Upload DEB, DYLIB and PLIST
         uses: actions/upload-artifact@v4
         with:
           name: StandRiseESP-rootless
